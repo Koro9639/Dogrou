@@ -4,7 +4,26 @@ Des groupes d'applications façon Android, posés sur le bureau.
 
 *Android-like app folders for your desktop (Windows 10/11, experimental Linux and macOS).*
 
-<!-- Ajoutez ici vos captures : ![Dogrou](images/apercu.png) -->
+## Télécharger
+
+| Votre ordinateur | Cliquez ici | Ensuite |
+|---|---|---|
+| **Windows** 10 ou 11 | [**⬇ Dogrou pour Windows**](https://github.com/Koro9639/Dogrou/releases/latest/download/Dogrou-Windows.zip) | Extraire le zip, double-cliquer sur `Dogrou.exe` |
+| **Linux** (expérimental) | [**⬇ Dogrou pour Linux**](https://github.com/Koro9639/Dogrou/releases/latest/download/Dogrou-Linux.tar.gz) | Extraire, puis lancer `./Dogrou` |
+| **macOS** (expérimental, non testé) | [**⬇ Dogrou pour macOS**](https://github.com/Koro9639/Dogrou/releases/latest/download/Dogrou-macOS.tar.gz) | Extraire, ouvrir `Dogrou.app` |
+
+Le programme n'est pas encore signé : votre système peut afficher un avertissement.
+Sous Windows : « Informations complémentaires » puis « Exécuter quand même ».
+
+> Les fichiers « Source code » de la page Releases ne sont pas le programme :
+> utilisez les liens ci-dessus.
+
+## Aperçu
+
+<!-- Ajoutez les deux images dans images/, puis supprimez cette ligne et la dernière
+![Un Dogrou sur le bureau](images/bureau.png)
+![Un Dogrou ouvert](images/ouvert.png)
+-->
 
 ## Fonctions
 
@@ -13,18 +32,6 @@ Des groupes d'applications façon Android, posés sur le bureau.
 - Les raccourcis rangés quittent le bureau
 - Couleurs, opacité, bordure, ou thème du système
 - Windows : menu « Nouveau » du bureau, icônes voisines poussées puis remises
-
-## Installation
-
-Téléchargez l'archive de votre système dans la page **Releases**, extrayez-la,
-puis lancez `Dogrou`. Le programme n'est pas encore signé : le système peut
-afficher un avertissement.
-
-| Système | État |
-|---|---|
-| Windows 10 et 11 | Principal |
-| Linux | Expérimental |
-| macOS | Expérimental, non testé |
 
 ## Utilisation
 
@@ -65,7 +72,7 @@ Dogrou ne collecte ni n'envoie aucune donnée. Il n'utilise pas Internet.
 ## Signature du code
 
 Les versions ne sont pas encore signées. Auteur, relecteur et responsable des
-publications : KPANDJA.
+publications : Koroman.
 
 ## Licence
 
