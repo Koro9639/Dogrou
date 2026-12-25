@@ -20,10 +20,14 @@ Sous Windows : « Informations complémentaires » puis « Exécuter quand même
 
 ## Aperçu
 
-<!-- Ajoutez les deux images dans images/, puis supprimez cette ligne et la dernière
-![Un Dogrou sur le bureau](images/bureau.png)
-![Un Dogrou ouvert](images/ouvert.png)
--->
+**Créer un Dogrou** (clic droit > Nouveau)
+![Menu Nouveau](images/image%201.png)
+
+**Sur le bureau**
+![Un Dogrou sur le bureau](images/image%203.png)
+
+**Ouvert**
+![Un Dogrou ouvert](images/image%204.png)
 
 ## Fonctions
 
