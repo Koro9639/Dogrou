@@ -65,7 +65,7 @@ Dogrou ne collecte ni n'envoie aucune donnée. Il n'utilise pas Internet.
 ## Signature du code
 
 Les versions ne sont pas encore signées. Auteur, relecteur et responsable des
-publications : KPANDJA.
+publications : Koroman.
 
 ## Licence
 
