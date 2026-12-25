@@ -1,0 +1,10 @@
+VSVersionInfo(
+  ffi=FixedFileInfo(filevers=(1, 0, 0, 0), prodvers=(1, 0, 0, 0)),
+  kids=[StringFileInfo([StringTable('040C04B0', [
+          StringStruct('CompanyName', 'KPANDJA'),
+          StringStruct('FileDescription', 'Dogrou'),
+          StringStruct('FileVersion', '1.0.0'),
+          StringStruct('ProductName', 'Dogrou'),
+          StringStruct('ProductVersion', '1.0.0'),
+          StringStruct('OriginalFilename', 'Dogrou.exe')])]),
+        VarFileInfo([VarStruct('Translation', [1036, 1200])])])

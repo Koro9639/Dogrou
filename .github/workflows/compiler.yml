@@ -1,0 +1,48 @@
+name: Compiler Dogrou
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            options: --onefile --icon dogrou.ico --version-file version_windows.txt
+          - os: ubuntu-22.04
+            options: --onefile
+          - os: macos-latest
+            options: --onedir --icon dogrou.png
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install -r requirements.txt pillow
+      - run: cp dogrou.pyw dogrou.py
+        shell: bash
+      - run: pyinstaller --noconfirm --windowed --name Dogrou ${{ matrix.options }} dogrou.py
+      - name: Emballer
+        shell: bash
+        run: |
+          cp LICENSE dist/
+          cd dist
+          if [ "$RUNNER_OS" = Windows ]; then 7z a ../Dogrou-Windows.zip Dogrou.exe LICENSE
+          elif [ "$RUNNER_OS" = macOS ]; then tar czf ../Dogrou-macOS.tar.gz Dogrou.app LICENSE
+          else tar czf ../Dogrou-Linux.tar.gz Dogrou LICENSE; fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dogrou-${{ runner.os }}
+          path: Dogrou-*.*
+      - name: Publier dans Releases
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" --title "Dogrou $GITHUB_REF_NAME" --generate-notes || true
+          gh release upload "$GITHUB_REF_NAME" Dogrou-*.* --clobber
