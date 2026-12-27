@@ -1,4 +1,4 @@
-"""Dogrou : des groupes d'applications posés sur le bureau Windows (v8) - Windows 10/11, Linux, macOS.
+"""Dogrou : des groupes d'applications posés sur le bureau Windows 1.1.0 - Windows 10/11, Linux, macOS.
 
 Installation :  py -m pip install PySide6
 Lancement    :  double-clic sur ce fichier (une seule fois : ensuite, Dogrou
@@ -24,7 +24,7 @@ from PySide6.QtCore import (QEasingCurve, QEvent, QFile, QFileInfo, QLockFile,
                             QMimeData, QParallelAnimationGroup, QPoint,
                             QPropertyAnimation, QRect, QRectF, QSettings, QSize,
                             QStandardPaths, Qt, QTimer, QUrl, QVariantAnimation)
-from PySide6.QtGui import (QColor, QCursor, QDrag, QFont, QIcon, QImage,
+from PySide6.QtGui import (QColor, QCursor, QDesktopServices, QDrag, QFont, QIcon, QImage,
                            QKeySequence, QPainter, QPen, QPixmap, QShortcut)
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import (QAbstractItemView, QApplication, QCheckBox,
@@ -49,12 +49,16 @@ CONFIG = DONNEES / "dossiers.json"
 APPARENCE = DONNEES / "apparence.json"
 SAUVEGARDE_ICONES = DONNEES / "positions_icones.json"
 DEPLACEES = DONNEES / "icones_poussees.json"
+VERSION = "1.1.0"
+PAGE_MAJ = "https://github.com/Koro9639/Dogrou/releases/latest"
+DELAI_ICONES = 60_000                # attente avant de déplacer des icônes (ms)
 MAXI = 8                             # colonnes / lignes maximum
 MARGE = 8                            # bord intérieur
 COIN = 18                            # zone de redimensionnement
 SERVEUR = "Dogrou-" + os.environ.get("USERNAME", os.environ.get("USER", "moi"))
 
 dossiers = []                        # les Dogrous affichés
+minuteur_icones = None               # délai avant de toucher aux icônes
 grille = {"cx": 76, "cy": 94, "icone": 48}   # calquée sur le bureau
 reglages = {"theme": True, "couleur": "#2b211c", "opacite": 75,
             "bordure": 1, "couleur_bordure": "#888888", "arrondi": 16,
@@ -249,45 +253,99 @@ def replacer(positions, reservees, colonnes, lignes, memoire):
     return moves, suite
 
 
-def ranger():
-    """Aligne les dossiers sur la grille du bureau et pousse les icônes."""
+def bloc_libre(c, l, nc, nl, occupees, colonnes, lignes):
+    """Case la plus proche de (c, l) où un bloc nc × nl ne recouvre rien."""
+    c = max(0, min(c, colonnes - nc))
+    l = max(0, min(l, lignes - nl))
+    choix = [(x, y) for x in range(colonnes - nc + 1)
+             for y in range(lignes - nl + 1)
+             if not any((x + i, y + j) in occupees
+                        for i in range(nc) for j in range(nl))]
+    return min(choix, key=lambda p: (p[0] - c) ** 2 + (p[1] - l) ** 2,
+               default=(c, l))
+
+
+def aligner(b, dernier=None, poser=True):
+    """Pose les Dogrous sur la grille sans qu'ils se recouvrent.
+    « dernier » (celui qu'on vient de bouger) cède la place aux autres.
+    Renvoie les cases réservées."""
+    cx, cy = b.pas()
+    zone = w.RECT()
+    GetClientRect(b.liste, ctypes.byref(zone))
+    colonnes, lignes = zone.right // cx, zone.bottom // cy
+    reservees = set()
+    for d in sorted(dossiers, key=lambda d: d is dernier):
+        hwnd = int(d.winId())
+        r = w.RECT()
+        GetWindowRect(hwnd, ctypes.byref(r))
+        large, haut = r.right - r.left, r.bottom - r.top
+        coin = w.POINT(r.left, r.top)
+        MapPoints(None, b.liste, ctypes.byref(coin), 1)
+        nc, nl = math.ceil(large / cx), math.ceil(haut / cy)
+        c, l = bloc_libre(round(coin.x / cx), round(coin.y / cy), nc, nl,
+                          reservees, colonnes, lignes)
+        # centré dans les cases réservées, en largeur comme en hauteur
+        p = w.POINT(c * cx + (nc * cx - large) // 2,
+                    l * cy + (nl * cy - haut) // 2)
+        MapPoints(b.liste, None, ctypes.byref(p), 1)
+        if poser:
+            SetWindowPos(hwnd, None, p.x, p.y, 0, 0, 0x0001 | 0x0004 | 0x0010)
+        reservees |= {(c + i, l + j) for i in range(nc) for j in range(nl)}
+    return reservees
+
+
+def ranger(dernier=None):
+    """Aligne les Dogrous tout de suite ; les icônes bougeront plus tard."""
     if not WINDOWS:
+        return
+    try:
+        with Bureau() as b:
+            if not all(b.pas()):
+                return
+            aligner(b, dernier)
+        for d in dossiers:
+            d.donnees.update(x=d.x(), y=d.y())
+        if minuteur_icones:
+            minuteur_icones.start(DELAI_ICONES)     # repart de zéro
+    except Exception:
+        journal()
+
+
+def cases_des_icones(b):
+    """(positions par icône, numéros, icônes, pas et décalage de la grille)."""
+    cx, cy = b.pas()
+    icones = b.icones()
+    if not icones:
+        return None
+    ox = Counter(x % cx for _, _, x, _ in icones).most_common(1)[0][0]
+    oy = Counter(y % cy for _, _, _, y in icones).most_common(1)[0][0]
+    positions, numeros, vus = {}, {}, Counter()
+    for i, nom, x, y in icones:
+        vus[nom] += 1               # deux icônes peuvent porter le même nom
+        cle = nom if vus[nom] == 1 else f"{nom}|{vus[nom]}"
+        positions[cle] = (round((x - ox) / cx), round((y - oy) / cy))
+        numeros[cle] = i
+    return positions, numeros, icones, (cx, cy, ox, oy)
+
+
+def deplacer_icones():
+    """Pousse les icônes recouvertes et rend leur place aux autres."""
+    if not WINDOWS:
+        return
+    if QApplication.mouseButtons() != Qt.NoButton:   # déplacement en cours
+        minuteur_icones.start(5000)
         return
     try:
         with Bureau() as b:
             if GetStyle(b.liste, -16) & 0x0100:  # réorganisation automatique
                 return
-            cx, cy = b.pas()
-            if not cx or not cy:
+            reservees = aligner(b)
+            lu = cases_des_icones(b)
+            if not lu:
                 return
+            positions, numeros, icones, (cx, cy, ox, oy) = lu
             zone = w.RECT()
             GetClientRect(b.liste, ctypes.byref(zone))
-            colonnes, lignes = zone.right // cx, zone.bottom // cy
-            reservees = set()
-            for d in dossiers:
-                hwnd = int(d.winId())
-                r = w.RECT()
-                GetWindowRect(hwnd, ctypes.byref(r))
-                large, haut = r.right - r.left, r.bottom - r.top
-                coin = w.POINT(r.left, r.top)
-                MapPoints(None, b.liste, ctypes.byref(coin), 1)
-                nc, nl = math.ceil(large / cx), math.ceil(haut / cy)
-                c = max(0, min(round(coin.x / cx), colonnes - nc))
-                l = max(0, min(round(coin.y / cy), lignes - nl))
-                # on centre le dossier dans les cases qu'il réserve
-                p = w.POINT(c * cx + (nc * cx - large) // 2, l * cy + 2)
-                MapPoints(b.liste, None, ctypes.byref(p), 1)
-                SetWindowPos(hwnd, None, p.x, p.y, 0, 0, 0x0001 | 0x0004 | 0x0010)
-                reservees |= {(c + i, l + j)
-                              for i in range(nc) for j in range(nl)}
-            icones = b.icones()
-            if not icones:
-                return
-            ox = Counter(x % cx for _, _, x, _ in icones).most_common(1)[0][0]
-            oy = Counter(y % cy for _, _, _, y in icones).most_common(1)[0][0]
-            positions = {n: (round((x - ox) / cx), round((y - oy) / cy))
-                         for _, n, x, y in icones}
-            numeros = {n: i for i, n, _, _ in icones}
             if not SAUVEGARDE_ICONES.exists():
                 SAUVEGARDE_ICONES.write_text(json.dumps(
                     {n: [x, y] for _, n, x, y in icones}), "utf-8")
@@ -295,13 +353,43 @@ def ranger():
                 memoire = json.loads(DEPLACEES.read_text("utf-8"))
             except (OSError, ValueError):
                 memoire = {}
-            moves, memoire = replacer(positions, reservees, colonnes, lignes,
-                                      memoire)
-            for nom, (c, l) in moves.items():
-                b.placer(numeros[nom], c * cx + ox, l * cy + oy)
+            moves, memoire = replacer(positions, reservees, zone.right // cx,
+                                      zone.bottom // cy, memoire)
+            for cle, (c, l) in moves.items():
+                b.placer(numeros[cle], c * cx + ox, l * cy + oy)
             DEPLACEES.write_text(json.dumps(memoire), "utf-8")
-        for d in dossiers:
-            d.donnees.update(x=d.x(), y=d.y())
+    except Exception:
+        journal()
+
+
+def surveiller_bureau():
+    """Une icône posée après coup sous un Dogrou sera poussée elle aussi."""
+    if not WINDOWS or not minuteur_icones or minuteur_icones.isActive():
+        return
+    try:
+        with Bureau() as b:
+            if GetStyle(b.liste, -16) & 0x0100:
+                return
+            reservees = aligner(b, poser=False)
+            lu = cases_des_icones(b)
+        if lu and reservees & set(lu[0].values()):
+            minuteur_icones.start(DELAI_ICONES)
+    except Exception:
+        journal()
+
+
+def prevenir_reorganisation():
+    """Sans cette explication, les Dogrous semblent recouvrir les icônes."""
+    temoin = DONNEES / "reorganisation_signalee"
+    if not WINDOWS or temoin.exists():
+        return
+    try:
+        _, liste = bureau()
+        if liste and GetStyle(liste, -16) & 0x0100:
+            QMessageBox.information(None, "Dogrou", "Pour que les Dogrous ne "
+                "recouvrent pas vos icônes : clic droit sur le bureau > "
+                "Affichage > décochez « Réorganiser automatiquement les icônes ».")
+            temoin.touch()
     except Exception:
         journal()
 
@@ -316,6 +404,8 @@ def restaurer():
                 if nom in avant:
                     b.placer(i, *avant[nom])
         DEPLACEES.unlink(missing_ok=True)
+        if minuteur_icones:
+            minuteur_icones.stop()
     except Exception:
         journal()
 
@@ -498,6 +588,7 @@ class Liste(QListWidget):
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDragDropMode(QAbstractItemView.DragDrop)
+        self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setWordWrap(True)
         self.setTextElideMode(Qt.ElideRight)
         self.setGridSize(QSize(grille["cx"], grille["cy"]))
@@ -527,14 +618,28 @@ class Liste(QListWidget):
 
     def dropEvent(self, e):
         """Réorganiser, ou ajouter à l'endroit visé."""
-        cible = self.itemAt(e.position().toPoint())
-        avant = cible.data(Qt.UserRole) if cible else None
-        chemins = [u.toLocalFile() for u in e.mimeData().urls()
+        chemins = [str(Path(u.toLocalFile())) for u in e.mimeData().urls()
                    if u.isLocalFile()]
+        point = e.position().toPoint()
         e.setDropAction(Qt.CopyAction)
         e.accept()
-        self.vue.dossier.ajouter(chemins, avant)
+        dossier = self.vue.dossier
+        applis = dossier.donnees["applis"]
+        if chemins and all(c in applis for c in chemins):
+            if not self.vue.cherche.text():     # pas pendant une recherche
+                dossier.deplacer(chemins, self.place(point))
+        else:
+            cible = self.itemAt(point)
+            dossier.ajouter(chemins, cible.data(Qt.UserRole) if cible else None)
         self.vue.remplir()
+
+    def place(self, point):
+        """Rang de la case visée dans la grille."""
+        pas = self.gridSize()
+        colonnes = max(1, self.viewport().width() // pas.width())
+        colonne = max(0, min(colonnes - 1, point.x() // pas.width()))
+        ligne = (point.y() + self.verticalScrollBar().value()) // pas.height()
+        return max(0, min(self.count() - 1, ligne * colonnes + colonne))
 
     def ouvrir(self, items):
         for item in items:
@@ -578,7 +683,10 @@ def glisser(source, dossier, chemins):
     drag.setPixmap(icone(chemins[0]).pixmap(grille["icone"], grille["icone"]))
     # les fichiers rangés chez nous sont déplacés, les autres seulement liés
     a_nous = all(dans(c, RESERVE) for c in chemins)
-    drag.exec(Qt.MoveAction if a_nous else Qt.CopyAction)
+    if a_nous:          # « copie » est permise pour le rangement interne
+        drag.exec(Qt.MoveAction | Qt.CopyAction, Qt.MoveAction)
+    else:
+        drag.exec(Qt.CopyAction)
     dossier.nettoyer()
     QTimer.singleShot(1500, dossier.nettoyer)
     QTimer.singleShot(1800, ranger)
@@ -1000,7 +1108,8 @@ class Dossier(QWidget):
 
     def ajouter(self, chemins, avant=None):
         applis = self.donnees["applis"]
-        for chemin in chemins:
+        # sous Windows, un glisser-déposer donne des « / » au lieu de « \\ »
+        for chemin in (str(Path(c)) for c in chemins):
             if not Path(chemin).exists() or chemin == avant:
                 continue
             origine = next((d for d in dossiers if chemin in d.donnees["applis"]), None)
@@ -1070,7 +1179,7 @@ class Dossier(QWidget):
         self.donnees.update(x=self.x(), y=self.y())
 
         def finir():
-            ranger()
+            ranger(self)
             sauver()
 
         # on attend la fin de l'animation pour mesurer le Dogrou
@@ -1110,6 +1219,8 @@ class Dossier(QWidget):
         menu.addSeparator()
         ajouter("Supprimer ce Dogrou", self.supprimer)
         ajouter("Désinstaller Dogrou…", desinstaller)
+        ajouter(f"Chercher une mise à jour (version {VERSION})",
+                lambda: QDesktopServices.openUrl(QUrl(PAGE_MAJ)))
         ajouter("Quitter Dogrou", QApplication.quit)
         action, ferme = actions.get(menu.exec(position), (None, False))
         if vue and ferme:
@@ -1120,6 +1231,15 @@ class Dossier(QWidget):
         if vue:
             vue.remplir()
             vue.occupe -= 1
+
+    def deplacer(self, chemins, rang):
+        """Met les applications choisies à la case « rang »."""
+        applis = self.donnees["applis"]
+        reste = [c for c in applis if c not in chemins]
+        rang = max(0, min(rang, len(reste)))
+        reste[rang:rang] = [c for c in applis if c in chemins]
+        self.donnees["applis"] = reste
+        self.changer()
 
     def trier(self):
         self.donnees["applis"].sort(key=lambda c: simplifier(nom_appli(c)))
@@ -1482,6 +1602,13 @@ def charger():
     return True
 
 
+def numero(version):
+    try:
+        return tuple(int(x) for x in version.split("."))
+    except ValueError:
+        return ()
+
+
 def main():
     if LINUX and os.environ.get("WAYLAND_DISPLAY") and os.environ.get("DISPLAY"):
         os.environ.setdefault("QT_QPA_PLATFORM", "xcb")     # pour placer les fenêtres
@@ -1497,26 +1624,50 @@ def main():
         if prise.waitForConnected(1500):
             if WINDOWS:                 # l'autre pourra prendre le clavier
                 ctypes.windll.user32.AllowSetForegroundWindow(-1)
-            prise.write(b"nouveau" if nouveau else b"salut")
+            prise.write(b"nouveau" if nouveau else f"maj:{VERSION}".encode())
             prise.waitForBytesWritten(1000)
+            if nouveau:
+                return
+            prise.waitForReadyRead(2000)
+            reponse = bytes(prise.readAll())
+            if reponse == b"non":           # même version : rien à remplacer
+                return
+            if reponse != b"ok" or not verrou.tryLock(8000):
+                QMessageBox.information(None, "Dogrou", "Une ancienne version "
+                    "tourne encore : clic droit sur un Dogrou > Quitter Dogrou, "
+                    "puis relancez celle-ci.")
+                return
         else:
-            QMessageBox.information(None, "Dogrou", "L'ancienne version tourne "
-                                    "encore : clic droit dessus, puis Quitter.")
-        return
+            QMessageBox.information(None, "Dogrou", "Dogrou tourne déjà mais ne "
+                                    "répond pas : fermez-le puis relancez.")
+            return
     QLocalServer.removeServer(SERVEUR)
     serveur = QLocalServer()
 
     def recevoir():
         prise = serveur.nextPendingConnection()
         prise.waitForReadyRead(500)
-        if bytes(prise.readAll()) == b"nouveau":
+        message = bytes(prise.readAll()).decode(errors="replace")
+        if message == "nouveau":
             nouveau_dogrou()
+        elif message.startswith("maj:") and numero(message[4:]) > numero(VERSION):
+            sauver()                # une version plus récente prend le relais
+            prise.write(b"ok")
+            prise.waitForBytesWritten(1000)
+            serveur.close()
+            app.quit()
         else:
+            prise.write(b"non")
+            prise.waitForBytesWritten(1000)
             montrer_dogrous()
 
     serveur.newConnection.connect(recevoir)
     serveur.listen(SERVEUR)
     mesurer_grille()
+    global minuteur_icones
+    minuteur_icones = QTimer()
+    minuteur_icones.setSingleShot(True)
+    minuteur_icones.timeout.connect(deplacer_icones)
     try:
         integrer()
         charger()
@@ -1546,7 +1697,13 @@ def main():
     minuteur = QTimer()
     minuteur.timeout.connect(surveiller)
     minuteur.start(3000)
-    sys.exit(app.exec())
+    veille = QTimer()
+    veille.timeout.connect(surveiller_bureau)
+    veille.start(10_000)
+    QTimer.singleShot(2000, prevenir_reorganisation)
+    code = app.exec()
+    verrou.unlock()
+    sys.exit(code)
 
 
 if __name__ == "__main__":
