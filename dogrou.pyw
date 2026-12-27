@@ -1,4 +1,4 @@
-"""Dogrou : des groupes d'applications posés sur le bureau Windows 1.1.0 - Windows 10/11, Linux, macOS.
+"""Dogrou : des groupes d'applications posés sur le bureau Windows 1.1.1 - Windows 10/11, Linux, macOS.
 
 Installation :  py -m pip install PySide6
 Lancement    :  double-clic sur ce fichier (une seule fois : ensuite, Dogrou
@@ -49,7 +49,7 @@ CONFIG = DONNEES / "dossiers.json"
 APPARENCE = DONNEES / "apparence.json"
 SAUVEGARDE_ICONES = DONNEES / "positions_icones.json"
 DEPLACEES = DONNEES / "icones_poussees.json"
-VERSION = "1.1.0"
+VERSION = "1.1.1"
 PAGE_MAJ = "https://github.com/Koro9639/Dogrou/releases/latest"
 DELAI_ICONES = 60_000                # attente avant de déplacer des icônes (ms)
 MAXI = 8                             # colonnes / lignes maximum
@@ -588,6 +588,8 @@ class Liste(QListWidget):
         self.setDragEnabled(True)
         self.setAcceptDrops(True)
         self.setDragDropMode(QAbstractItemView.DragDrop)
+        # « Movement.Static » interdit les dépôts sur la zone d'affichage
+        self.viewport().setAcceptDrops(True)
         self.setVerticalScrollMode(QAbstractItemView.ScrollPerPixel)
         self.setWordWrap(True)
         self.setTextElideMode(Qt.ElideRight)
